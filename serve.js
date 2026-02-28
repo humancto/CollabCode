@@ -33,6 +33,14 @@ const server = http.createServer((req, res) => {
   }
   
   const filePath = path.join(__dirname, pathname);
+  
+  // Prevent path traversal attacks
+  if (!filePath.startsWith(__dirname)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+  
   const extname = path.extname(filePath);
   const contentType = MIME_TYPES[extname] || 'text/plain';
   

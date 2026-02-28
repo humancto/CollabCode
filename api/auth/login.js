@@ -41,10 +41,8 @@ module.exports = async (req, res) => {
     }
   }
 
-  // Debug logging (remove in production)
-  console.log('Request body type:', typeof req.body);
-  console.log('Request body:', req.body);
-  console.log('Parsed body:', body);
+  // Log login attempt without sensitive data
+  console.log('Login attempt for email:', body?.email || 'unknown');
 
   const { email, password } = body || {};
 

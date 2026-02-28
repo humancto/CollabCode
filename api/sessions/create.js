@@ -25,12 +25,14 @@ if (!JWT_SECRET || !process.env.FIREBASE_PROJECT_ID) {
   console.error('Missing required environment variables');
 }
 
-// Generate secure session ID
+// Generate cryptographically secure session ID
+const crypto = require('crypto');
 function generateSecureSessionId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randomBytes = crypto.randomBytes(8);
   let code = '';
   for (let i = 0; i < 8; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
+    code += chars.charAt(randomBytes[i] % chars.length);
   }
   return code;
 }

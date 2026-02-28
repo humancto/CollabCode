@@ -1,10 +1,10 @@
 {
   "rules": {
     "sessions": {
-      // Allow reading the entire sessions list
-      ".read": true,
-      // Allow write at root level for deletion (admin operations)
-      ".write": true,
+      // Only authenticated users can list sessions
+      ".read": "auth != null",
+      // Only authenticated users can perform root-level writes (admin operations)
+      ".write": "auth != null",
       
       "$sessionId": {
         // Anyone can read individual sessions (needed for candidates to join)

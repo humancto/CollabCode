@@ -64,8 +64,8 @@ export default async function handler(req, res) {
         args: [],
         compile_timeout: 10000,
         run_timeout: 3000,
-        compile_memory_limit: -1,
-        run_memory_limit: -1
+        compile_memory_limit: 256000000,
+        run_memory_limit: 256000000
       })
     });
 
