@@ -11,6 +11,9 @@
   let isIdle = false;
   let idleStartTime = null;
   
+  // Firebase listener references for cleanup
+  let activeListenerRefs = [];
+  
   // Metrics
   let metrics = {
     tabSwitches: 0,
@@ -51,10 +54,14 @@
   function listenToActivityUpdates() {
     if (!window.firebase || !sessionCode) return;
     
+    // Detach previous listeners to prevent accumulation
+    activeListenerRefs.forEach(function(ref) { ref.off(); });
+    activeListenerRefs = [];
+    
     // Listen to activity summary updates
-    firebase.database()
-      .ref(`sessions/${sessionCode}/activity_summary`)
-      .on('value', function(snapshot) {
+    var summaryRef = firebase.database()
+      .ref(`sessions/${sessionCode}/activity_summary`);
+    summaryRef.on('value', function(snapshot) {
         const summary = snapshot.val();
         if (summary) {
           // Cache for later use
@@ -64,30 +71,33 @@
           }
         }
       });
+    activeListenerRefs.push(summaryRef);
     
     // Also listen for final summary
-    firebase.database()
-      .ref(`sessions/${sessionCode}/activity_final_summary`)
-      .on('value', function(snapshot) {
+    var finalRef = firebase.database()
+      .ref(`sessions/${sessionCode}/activity_final_summary`);
+    finalRef.on('value', function(snapshot) {
         const finalSummary = snapshot.val();
         if (finalSummary) {
           window.lastActivitySummary = finalSummary;
           console.log('Final activity summary received:', finalSummary);
         }
       });
+    activeListenerRefs.push(finalRef);
     
     // Listen to alerts
-    firebase.database()
+    var alertRef = firebase.database()
       .ref(`sessions/${sessionCode}/activity_log`)
       .orderByChild('timestamp')
-      .limitToLast(10)
-      .on('child_added', function(snapshot) {
+      .limitToLast(10);
+    alertRef.on('child_added', function(snapshot) {
         const event = snapshot.val();
         if (event && event.type === 'alert_triggered') {
           console.log('Activity alert:', event.message);
           // Could show a toast notification here
         }
       });
+    activeListenerRefs.push(alertRef);
   }
   
   // 1. VISIBILITY API - This actually works!
