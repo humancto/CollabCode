@@ -1,17 +1,15 @@
 {
   "rules": {
     "sessions": {
-      // Allow reading the entire sessions list
+      // List access: anyone can enumerate sessions (needed to join by code)
       ".read": true,
-      // Allow write at root level for deletion (admin operations)
-      ".write": true,
-      
+
       "$sessionId": {
         // Anyone can read individual sessions (needed for candidates to join)
         ".read": true,
         
-        // Session creation, modification and deletion rules
-        ".write": true,
+        // Session creation: only allow writing a new session, not overwriting existing
+        ".write": "!data.exists() && newData.exists()",
         
         // Structure validation
         ".validate": "$sessionId.matches(/^[0-9]{6}$/)",
