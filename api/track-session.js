@@ -5,6 +5,11 @@ import geoip from 'geoip-lite';
 import UAParser from 'ua-parser-js';
 import crypto from 'crypto';
 
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error('Missing required environment variable: JWT_SECRET');
+}
+
 // VPN/Proxy detection based on common patterns
 const VPN_INDICATORS = {
   // Known VPN/Proxy ASN ranges
@@ -38,7 +43,7 @@ const VPN_INDICATORS = {
 
 // Hash IP for privacy
 function hashIP(ip) {
-  return crypto.createHash('sha256').update(ip + process.env.JWT_SECRET).digest('hex').substring(0, 16);
+  return crypto.createHash('sha256').update(ip + JWT_SECRET).digest('hex').substring(0, 16);
 }
 
 // Detect if IP is likely a VPN/Proxy

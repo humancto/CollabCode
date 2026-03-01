@@ -1,6 +1,11 @@
 // Check for duplicate/multiple logins from different IPs
 import crypto from 'crypto';
 
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error('Missing required environment variable: JWT_SECRET');
+}
+
 // Simple in-memory store for active sessions (in production, use Redis or Firebase)
 const activeSessions = new Map();
 
@@ -15,7 +20,7 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 function hashIP(ip) {
-  return crypto.createHash('sha256').update(ip + process.env.JWT_SECRET).digest('hex').substring(0, 16);
+  return crypto.createHash('sha256').update(ip + JWT_SECRET).digest('hex').substring(0, 16);
 }
 
 export default async function handler(req, res) {
