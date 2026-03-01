@@ -46,7 +46,10 @@ export default async function handler(req, res) {
       'sql': 'sql'
     };
 
-    const pistonLanguage = languageMap[language] || language;
+    const pistonLanguage = languageMap[language];
+    if (!pistonLanguage) {
+      return res.status(400).json({ error: `Unsupported language: ${language}` });
+    }
 
     // Execute code via Piston API
     const response = await fetch(`${PISTON_API}/execute`, {
