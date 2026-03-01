@@ -36,9 +36,14 @@ function generateSecureSessionId() {
 }
 
 module.exports = async (req, res) => {
+  // Early exit if required config is missing
+  if (!JWT_SECRET || !process.env.FIREBASE_PROJECT_ID) {
+    return res.status(500).json({ error: 'Server configuration error' });
+  }
+
   // Enable CORS
   res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 

@@ -19,7 +19,7 @@ if (!JWT_SECRET || !ADMIN_EMAIL) {
 module.exports = async (req, res) => {
   // Enable CORS
   res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -76,8 +76,7 @@ module.exports = async (req, res) => {
     // In production with a database, you would update the user record here
     // For now, we'll return instructions for manual update
     
-    console.log('New password hash generated:', newHash);
-    console.log('Update ADMIN_PASSWORD_HASH in Vercel Dashboard with:', newHash);
+    // Hash intentionally not logged for security
 
     res.status(200).json({ 
       success: true,

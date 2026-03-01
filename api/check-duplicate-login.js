@@ -3,25 +3,36 @@ import crypto from 'crypto';
 
 // Simple in-memory store for active sessions (in production, use Redis or Firebase)
 const activeSessions = new Map();
+let lastCleanup = Date.now();
 
-// Clean up old sessions every 5 minutes
-setInterval(() => {
+// Lazy cleanup: remove stale sessions on each request instead of setInterval
+// (setInterval never fires reliably in serverless environments)
+function cleanupStaleSessions() {
   const now = Date.now();
+  if (now - lastCleanup < 5 * 60 * 1000) return; // throttle to every 5 minutes
+  lastCleanup = now;
   for (const [key, session] of activeSessions.entries()) {
-    if (now - session.lastActivity > 30 * 60 * 1000) { // 30 minutes
+    if (now - session.lastActivity > 30 * 60 * 1000) {
       activeSessions.delete(key);
     }
   }
-}, 5 * 60 * 1000);
+}
 
 function hashIP(ip) {
-  return crypto.createHash('sha256').update(ip + process.env.JWT_SECRET).digest('hex').substring(0, 16);
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET not configured');
+  }
+  return crypto.createHash('sha256').update(ip + secret).digest('hex').substring(0, 16);
 }
 
 export default async function handler(req, res) {
+  // Lazy cleanup of stale sessions
+  cleanupStaleSessions();
+
   // Enable CORS
   res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   
   if (req.method === 'OPTIONS') {

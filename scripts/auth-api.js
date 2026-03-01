@@ -163,6 +163,7 @@ const Auth = (function() {
   
   // Logout and clear session
   function logout() {
+    const previousToken = session.token;
     session = {
       isAuthenticated: false,
       isAdmin: false,
@@ -176,7 +177,7 @@ const Auth = (function() {
     sessionStorage.removeItem('candidate_session');
     
     // Call logout endpoint if token exists
-    if (session.token) {
+    if (previousToken) {
       apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     }
   }

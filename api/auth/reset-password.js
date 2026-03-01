@@ -18,7 +18,7 @@ const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
 module.exports = async (req, res) => {
   // Enable CORS
   res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -85,8 +85,7 @@ module.exports = async (req, res) => {
       await sgMail.send(msg);
     } else {
       // No email service configured - return token for manual process
-      console.log('Reset token generated:', resetToken);
-      console.log('Reset URL:', resetUrl);
+      // Token and URL intentionally not logged for security
       
       return res.status(200).json({ 
         success: true,

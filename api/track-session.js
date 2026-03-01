@@ -38,7 +38,11 @@ const VPN_INDICATORS = {
 
 // Hash IP for privacy
 function hashIP(ip) {
-  return crypto.createHash('sha256').update(ip + process.env.JWT_SECRET).digest('hex').substring(0, 16);
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET not configured');
+  }
+  return crypto.createHash('sha256').update(ip + secret).digest('hex').substring(0, 16);
 }
 
 // Detect if IP is likely a VPN/Proxy
@@ -124,7 +128,7 @@ function getAllIPs(req) {
 export default async function handler(req, res) {
   // Enable CORS
   res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   

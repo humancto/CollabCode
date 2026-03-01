@@ -17,9 +17,14 @@ if (!ADMIN_EMAIL || !ADMIN_PASSWORD_HASH || !JWT_SECRET) {
 }
 
 module.exports = async (req, res) => {
+  // Early exit if required config is missing
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD_HASH || !JWT_SECRET) {
+    return res.status(500).json({ error: 'Server configuration error' });
+  }
+
   // Enable CORS
   res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
@@ -41,22 +46,11 @@ module.exports = async (req, res) => {
     }
   }
 
-  // Debug logging (remove in production)
-  console.log('Request body type:', typeof req.body);
-  console.log('Request body:', req.body);
-  console.log('Parsed body:', body);
-
   const { email, password } = body || {};
 
   if (!email || !password) {
     return res.status(400).json({ 
-      error: 'Email and password required',
-      debug: process.env.NODE_ENV !== 'production' ? {
-        bodyType: typeof req.body,
-        hasBody: !!req.body,
-        hasEmail: !!email,
-        hasPassword: !!password
-      } : undefined
+      error: 'Email and password required'
     });
   }
 
