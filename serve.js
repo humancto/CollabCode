@@ -32,7 +32,16 @@ const server = http.createServer((req, res) => {
     pathname = '/index.html';
   }
   
-  const filePath = path.join(__dirname, pathname);
+  const root = __dirname;
+  const filePath = path.resolve(root, '.' + pathname);
+  
+  // Prevent path traversal — resolved path must stay within the root
+  if (!filePath.startsWith(root + path.sep) && filePath !== root) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+  
   const extname = path.extname(filePath);
   const contentType = MIME_TYPES[extname] || 'text/plain';
   
