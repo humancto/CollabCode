@@ -76,9 +76,6 @@ module.exports = async (req, res) => {
     // In production with a database, you would update the user record here
     // For now, we'll return instructions for manual update
     
-    console.log('New password hash generated:', newHash);
-    console.log('Update ADMIN_PASSWORD_HASH in Vercel Dashboard with:', newHash);
-
     res.status(200).json({ 
       success: true,
       message: 'Password updated successfully',

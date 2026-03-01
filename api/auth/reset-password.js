@@ -85,9 +85,6 @@ module.exports = async (req, res) => {
       await sgMail.send(msg);
     } else {
       // No email service configured - return token for manual process
-      console.log('Reset token generated:', resetToken);
-      console.log('Reset URL:', resetUrl);
-      
       return res.status(200).json({ 
         success: true,
         message: 'Reset token generated (email service not configured)',
