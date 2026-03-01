@@ -23,6 +23,9 @@ const Auth = (function() {
     expiresAt: null
   };
   
+  // Session verification interval handle
+  let verifyInterval = null;
+  
   // Initialize from storage
   function init() {
     const stored = localStorage.getItem('auth_session');
@@ -97,6 +100,9 @@ const Auth = (function() {
         // Store securely
         localStorage.setItem('auth_session', JSON.stringify(session));
         
+        // Start periodic session verification
+        startVerifyInterval();
+        
         return { success: true };
       }
       
@@ -163,6 +169,8 @@ const Auth = (function() {
   
   // Logout and clear session
   function logout() {
+    const previousToken = session.token;
+    
     session = {
       isAuthenticated: false,
       isAdmin: false,
@@ -175,8 +183,11 @@ const Auth = (function() {
     localStorage.removeItem('auth_session');
     sessionStorage.removeItem('candidate_session');
     
+    // Stop periodic session verification
+    stopVerifyInterval();
+    
     // Call logout endpoint if token exists
-    if (session.token) {
+    if (previousToken) {
       apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     }
   }
@@ -215,10 +226,22 @@ const Auth = (function() {
   init();
   
   // Auto-verify session every 5 minutes
-  if (session.token) {
-    setInterval(() => {
+  function startVerifyInterval() {
+    if (verifyInterval) clearInterval(verifyInterval);
+    verifyInterval = setInterval(() => {
       verifySession();
     }, 5 * 60 * 1000);
+  }
+
+  function stopVerifyInterval() {
+    if (verifyInterval) {
+      clearInterval(verifyInterval);
+      verifyInterval = null;
+    }
+  }
+
+  if (session.token) {
+    startVerifyInterval();
   }
   
   // Get current session (compatibility with app.js)
