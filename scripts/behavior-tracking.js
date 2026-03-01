@@ -71,7 +71,8 @@
           duration_since_last: timeSinceLastSwitch
         };
         
-        firebase.database().ref(`sessions/${sessionCode}/behavior/tab_switches`).push(eventData);
+        firebase.database().ref(`sessions/${sessionCode}/behavior/tab_switches`).push(eventData)
+          .catch(err => console.error('Failed to write tab switch event:', err));
         
         // Real-time notification for interviewer
         if (tabSwitchCount > 5) {
@@ -144,7 +145,8 @@
       firebase.database().ref(`sessions/${sessionCode}/behavior/paste_events`).push({
         ...analysis,
         preview: pastedText.substring(0, 100) + (pastedText.length > 100 ? '...' : '')
-      });
+      })
+        .catch(err => console.error('Failed to write paste event:', err));
       
       // Alert for large pastes
       if (analysis.size > 200 && analysis.hasCode) {
@@ -261,6 +263,7 @@
     if (buffer.length < 2) return 0;
     
     const timeSpan = (buffer[buffer.length - 1].time - buffer[0].time) / 1000 / 60; // minutes
+    if (timeSpan <= 0) return 0;
     const totalChars = buffer.reduce((sum, k) => sum + k.chars, 0);
     const words = totalChars / 5; // Average word length
     
@@ -336,7 +339,8 @@
     };
     
     // Store summary
-    firebase.database().ref(`sessions/${sessionCode}/behavior/summaries`).push(summary);
+    firebase.database().ref(`sessions/${sessionCode}/behavior/summaries`).push(summary)
+      .catch(err => console.error('Failed to write behavior summary:', err));
     
     // Update UI if risk is high
     if (summary.riskScore.level === 'HIGH') {
@@ -425,7 +429,8 @@
       candidateId: userId
     };
     
-    firebase.database().ref(`sessions/${sessionCode}/notifications`).push(notification);
+    firebase.database().ref(`sessions/${sessionCode}/notifications`).push(notification)
+      .catch(err => console.error('Failed to write notification:', err));
     
     // Update UI indicator
     updateNotificationBadge(data.severity);
