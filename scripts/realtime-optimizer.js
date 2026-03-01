@@ -192,14 +192,14 @@ const RealtimeOptimizer = (function() {
 
   // Monitor and report latency
   function monitorLatency() {
-    const startTime = Date.now();
     const testRef = firebase.database().ref('.info/serverTimeOffset');
     
     testRef.on('value', function(snapshot) {
       const offset = snapshot.val();
-      const latency = Date.now() - startTime;
+      // Use serverTimeOffset directly — it is Firebase's latency estimate
+      const latency = Math.abs(offset);
       
-      console.log(`Firebase latency: ${latency}ms, Server offset: ${offset}ms`);
+      console.log(`Firebase server offset: ${offset}ms`);
       
       // Show warning if latency is high
       if (latency > 500) {

@@ -124,6 +124,10 @@
           
           // Log suspicious pattern
           if (awayDuration < 5000) { // Less than 5 seconds
+            // Cap at 50 entries to prevent unbounded growth in long sessions
+            if (metrics.suspiciousPatterns.length >= 50) {
+              metrics.suspiciousPatterns.shift();
+            }
             metrics.suspiciousPatterns.push({
               type: 'quick_tab_switch',
               duration: awayDuration,
@@ -404,8 +408,14 @@
     // Deduct for tab switches
     score -= Math.min(metrics.tabSwitches * 5, 30); // Max -30
     
+    // Include current idle period if user is currently idle
+    let currentIdleTime = metrics.totalIdleTime;
+    if (isIdle && idleStartTime) {
+      currentIdleTime += Date.now() - idleStartTime;
+    }
+    
     // Deduct for idle time
-    const idlePercent = (metrics.totalIdleTime / (Date.now() - metrics.sessionStart)) * 100;
+    const idlePercent = (currentIdleTime / (Date.now() - metrics.sessionStart)) * 100;
     score -= Math.min(idlePercent * 0.5, 20); // Max -20
     
     // Deduct for suspicious patterns
