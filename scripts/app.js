@@ -1,10 +1,30 @@
 // Main Application Controller
 (function() {
+  let appInitialized = false;
+  let adminDashboardInitialized = false;
+
   // Initialize the application
   function init() {
+    if (appInitialized) return;
+    appInitialized = true;
+
     setupLandingPage();
     setupCandidateFlow();
     setupAdminFlow();
+
+    if (Auth.isAdmin()) {
+      restoreAdminDashboard();
+    }
+  }
+
+  async function restoreAdminDashboard() {
+    const result = await Auth.verifySession();
+    if (!result.valid) return;
+
+    document.getElementById('landingModal').style.display = 'none';
+    document.getElementById('adminLoginModal').style.display = 'none';
+    document.getElementById('adminDashboardModal').style.display = 'flex';
+    setupAdminDashboard();
   }
 
   // Setup landing page
@@ -177,6 +197,11 @@
 
   // Setup admin dashboard
   function setupAdminDashboard() {
+    if (adminDashboardInitialized) {
+      restoreRecentAdminSession();
+      return;
+    }
+    adminDashboardInitialized = true;
     const createSessionBtn = document.getElementById('createSessionBtn');
     const adminSessionCode = document.getElementById('adminSessionCode');
     const adminJoinBtn = document.getElementById('adminJoinBtn');
@@ -185,6 +210,121 @@
     const viewAllSessionsBtn = document.getElementById('viewAllSessionsBtn');
     const closeSessionsModalBtn = document.getElementById('closeSessionsModalBtn');
     const interviewerNameInput = document.getElementById('interviewerName');
+    const resumeInterviewBtn = document.getElementById('resumeInterviewBtn');
+    const manageAdminsBtn = document.getElementById('manageAdminsBtn');
+    const manageAdminsModal = document.getElementById('manageAdminsModal');
+    const closeManageAdminsBtn = document.getElementById('closeManageAdminsBtn');
+    const addAdminForm = document.getElementById('addAdminForm');
+
+    if (resumeInterviewBtn && !resumeInterviewBtn.dataset.bound) {
+      resumeInterviewBtn.dataset.bound = 'true';
+      resumeInterviewBtn.addEventListener('click', function() {
+        const sessionCode = document.getElementById('activeSessionCode')?.textContent.trim();
+        if (!sessionCode) return;
+
+        const dashboard = document.getElementById('adminDashboardModal');
+        const mainContainer = document.getElementById('main-container');
+        dashboard.style.display = 'none';
+
+        if (mainContainer?.dataset.sessionCode === sessionCode) {
+          mainContainer.style.display = 'flex';
+          return;
+        }
+
+        const currentUser = Auth.getCurrentUser();
+        const interviewerName = document.getElementById('interviewerName')?.value.trim();
+        const adminName = interviewerName
+          ? `${interviewerName} (${currentUser.email})`
+          : currentUser.email || 'Interviewer';
+        rememberAdminSession(sessionCode);
+        window.location.hash = sessionCode;
+        startSession(adminName, sessionCode, false);
+      });
+    }
+
+    async function loadAdmins() {
+      const list = document.getElementById('adminList');
+      const message = document.getElementById('adminManagerMessage');
+      if (!list) return;
+      list.textContent = 'Loading admins…';
+      try {
+        const response = await fetch('/api/admins', {
+          headers: Auth.getAuthHeaders()
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load admins');
+        list.replaceChildren();
+        data.admins.forEach(account => {
+          const row = document.createElement('div');
+          row.className = 'admin-list-row';
+          const email = document.createElement('span');
+          email.textContent = account.email;
+          const role = document.createElement('strong');
+          role.textContent = account.owner ? 'Owner' : 'Admin';
+          row.append(email, role);
+          list.appendChild(row);
+        });
+      } catch (error) {
+        list.textContent = '';
+        if (message) message.textContent = error.message;
+      }
+    }
+
+    if (manageAdminsBtn && !manageAdminsBtn.dataset.bound) {
+      manageAdminsBtn.dataset.bound = 'true';
+      manageAdminsBtn.addEventListener('click', function() {
+        manageAdminsModal.style.display = 'flex';
+        loadAdmins();
+      });
+    }
+
+    if (closeManageAdminsBtn && !closeManageAdminsBtn.dataset.bound) {
+      closeManageAdminsBtn.dataset.bound = 'true';
+      closeManageAdminsBtn.addEventListener('click', function() {
+        manageAdminsModal.style.display = 'none';
+      });
+    }
+
+    if (addAdminForm && !addAdminForm.dataset.bound) {
+      addAdminForm.dataset.bound = 'true';
+      addAdminForm.addEventListener('submit', async function(event) {
+        event.preventDefault();
+        const message = document.getElementById('adminManagerMessage');
+        const submit = this.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        if (message) message.textContent = '';
+        try {
+          const response = await fetch('/api/admins', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...Auth.getAuthHeaders()
+            },
+            body: JSON.stringify({
+              email: document.getElementById('newAdminEmail').value,
+              password: document.getElementById('newAdminPassword').value
+            })
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || 'Could not add admin');
+          this.reset();
+          if (message) {
+            message.style.color = '#067647';
+            message.textContent = `Added ${data.admin.email}`;
+          }
+          await loadAdmins();
+        } catch (error) {
+          if (message) {
+            message.style.color = '#b42318';
+            message.textContent = error.message;
+          }
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    }
+
+    restoreRecentAdminSession();
     
     // Load saved interviewer name from localStorage
     if (interviewerNameInput) {
@@ -263,6 +403,7 @@
       }
       
       const sessionCode = Math.floor(100000 + Math.random() * 900000).toString();
+      rememberAdminSession(sessionCode);
       console.log('CREATE SESSION: Generated code:', sessionCode);
       console.trace('CREATE SESSION: Stack trace for debugging');
       
@@ -300,6 +441,7 @@
       const sessionCode = adminSessionCode.value.trim();
       
       if (sessionCode.length === 6) {
+        rememberAdminSession(sessionCode);
         // Track interviewer joining session
         const currentUser = Auth.getCurrentUser();
         const interviewerName = document.getElementById('interviewerName')?.value.trim();
@@ -339,10 +481,59 @@
     // Logout
     adminLogoutBtn.addEventListener('click', function() {
       Auth.logout();
+      localStorage.removeItem('recent_admin_session');
       document.getElementById('adminDashboardModal').style.display = 'none';
       document.getElementById('landingModal').style.display = 'flex';
       document.getElementById('activeSession').style.display = 'none';
     });
+  }
+
+  // firepad.js uses this when Dashboard is opened from a directly resumed
+  // #sessionCode URL, where the normal login/dashboard setup was skipped.
+  window.prepareAdminDashboard = setupAdminDashboard;
+
+  function rememberAdminSession(sessionCode) {
+    localStorage.setItem('recent_admin_session', JSON.stringify({
+      code: sessionCode,
+      lastOpenedAt: Date.now()
+    }));
+  }
+
+  function restoreRecentAdminSession() {
+    const activeSession = document.getElementById('activeSession');
+    const activeSessionCode = document.getElementById('activeSessionCode');
+    const resumeInterviewBtn = document.getElementById('resumeInterviewBtn');
+    if (!activeSession || !activeSessionCode) return;
+
+    try {
+      const recent = JSON.parse(localStorage.getItem('recent_admin_session'));
+      if (!recent?.code) return;
+
+      activeSessionCode.textContent = recent.code;
+      activeSession.style.display = 'block';
+
+      if (window.firebase?.database) {
+        window.firebase.database().ref(`sessions/${recent.code}`).once('value')
+          .then(snapshot => {
+            const sessionData = snapshot.val();
+            if (!sessionData) {
+              activeSession.style.display = 'none';
+              localStorage.removeItem('recent_admin_session');
+              return;
+            }
+
+            const ended = sessionData.terminated?.terminated === true;
+            const badge = activeSession.querySelector('.session-status-badge');
+            const heading = activeSession.querySelector('h4');
+            if (badge) badge.textContent = ended ? 'RECENT' : 'LIVE';
+            if (heading) heading.textContent = ended ? 'Recent Session' : 'Active Session';
+            if (resumeInterviewBtn) resumeInterviewBtn.style.display = ended ? 'none' : 'inline-block';
+          })
+          .catch(error => console.error('Failed to restore recent session:', error));
+      }
+    } catch (error) {
+      localStorage.removeItem('recent_admin_session');
+    }
   }
 
   // Validate session before joining
@@ -1619,8 +1810,14 @@
     if (!isNew) {
       const validation = await validateSession(sessionCode);
       if (!validation.valid) {
-        alert(validation.error || 'Invalid session');
-        location.reload();
+        if (Auth.isAdmin()) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+          sessionStarting = false;
+          init();
+        } else {
+          alert(validation.error || 'Invalid session');
+          location.reload();
+        }
         return;
       }
     }
@@ -1629,18 +1826,45 @@
     document.querySelectorAll('.modal').forEach(modal => {
       modal.style.display = 'none';
     });
+    const dashboardPage = document.getElementById('adminDashboardModal');
+    if (dashboardPage) dashboardPage.style.display = 'none';
 
     // Show main container - force it visible
     const mainContainer = document.getElementById('main-container');
+    const previousSessionCode = mainContainer?.dataset.sessionCode;
     if (mainContainer) {
       mainContainer.style.display = 'flex';
       mainContainer.style.visibility = 'visible';
       mainContainer.style.opacity = '1';
+      mainContainer.dataset.sessionCode = sessionCode;
       console.log('Main container shown, display:', mainContainer.style.display);
     } else {
       console.error('CRITICAL: main-container element not found in DOM!');
       alert('Error: Unable to load editor interface. Please refresh the page.');
+      sessionStarting = false;
       return;
+    }
+
+    if (previousSessionCode && previousSessionCode !== sessionCode) {
+      if (!isNew) {
+        window.location.hash = sessionCode;
+        window.location.reload();
+        return;
+      }
+      if (typeof window.resetCollaborativeSession === 'function') {
+        window.resetCollaborativeSession();
+      }
+    }
+
+    // Always initialize activity monitoring here as well as in the join flow.
+    // This restores the interviewer indicator when an active session is resumed
+    // after a refresh. The monitor ignores duplicate initialization.
+    if (window.initActivityMonitor) {
+      window.initActivityMonitor(
+        sessionCode,
+        userName,
+        Auth.isAdmin() ? 'interviewer' : 'candidate'
+      );
     }
 
     // Initialize the editor session

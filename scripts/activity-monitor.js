@@ -6,6 +6,7 @@
   let sessionCode = null;
   let userId = null;
   let userType = null;
+  let initializedFor = null;
   
   // Idle detection state (moved to module scope)
   let isIdle = false;
@@ -24,6 +25,9 @@
   
   // Initialize monitoring
   window.initActivityMonitor = function(session, user, type) {
+    const initializationKey = `${session}:${type}`;
+    if (initializedFor === initializationKey) return;
+    initializedFor = initializationKey;
     sessionCode = session;
     userId = user;
     userType = type;
@@ -43,6 +47,15 @@
     // For interviewers, just listen to activity updates from Firebase
     else if (type === 'interviewer') {
       console.log('Activity monitoring in observer mode for interviewer');
+      if (window.updateActivityDashboard) {
+        window.updateActivityDashboard({
+          activityScore: 100,
+          tabSwitches: 0,
+          idlePeriods: 0,
+          suspiciousPatterns: 0,
+          sessionDurationMinutes: 0
+        });
+      }
       listenToActivityUpdates();
     }
   };
@@ -551,6 +564,66 @@
         box-shadow: 0 4px 12px rgba(0,0,0,0.3);
       `;
       document.body.appendChild(indicator);
+
+      function clampIndicatorToViewport() {
+        const rect = indicator.getBoundingClientRect();
+        const maxLeft = Math.max(0, window.innerWidth - indicator.offsetWidth);
+        const maxTop = Math.max(0, window.innerHeight - indicator.offsetHeight);
+        indicator.style.left = `${Math.min(maxLeft, Math.max(0, rect.left))}px`;
+        indicator.style.top = `${Math.min(maxTop, Math.max(0, rect.top))}px`;
+        indicator.style.bottom = 'auto';
+      }
+
+      const savedPosition = sessionStorage.getItem('activity-indicator-position');
+      if (savedPosition) {
+        try {
+          const position = JSON.parse(savedPosition);
+          indicator.style.left = `${position.left}px`;
+          indicator.style.top = `${position.top}px`;
+          indicator.style.bottom = 'auto';
+        } catch (error) {
+          sessionStorage.removeItem('activity-indicator-position');
+        }
+      }
+      requestAnimationFrame(clampIndicatorToViewport);
+      window.addEventListener('resize', clampIndicatorToViewport);
+
+      let dragState = null;
+      indicator.addEventListener('pointerdown', function(event) {
+        if (!event.target.closest('.activity-drag-handle')) return;
+
+        const rect = indicator.getBoundingClientRect();
+        dragState = {
+          offsetX: event.clientX - rect.left,
+          offsetY: event.clientY - rect.top
+        };
+        indicator.setPointerCapture(event.pointerId);
+        indicator.style.left = `${rect.left}px`;
+        indicator.style.top = `${rect.top}px`;
+        indicator.style.bottom = 'auto';
+        event.preventDefault();
+      });
+
+      indicator.addEventListener('pointermove', function(event) {
+        if (!dragState) return;
+
+        const maxLeft = Math.max(0, window.innerWidth - indicator.offsetWidth);
+        const maxTop = Math.max(0, window.innerHeight - indicator.offsetHeight);
+        const left = Math.min(maxLeft, Math.max(0, event.clientX - dragState.offsetX));
+        const top = Math.min(maxTop, Math.max(0, event.clientY - dragState.offsetY));
+        indicator.style.left = `${left}px`;
+        indicator.style.top = `${top}px`;
+      });
+
+      indicator.addEventListener('pointerup', function(event) {
+        if (!dragState) return;
+        dragState = null;
+        indicator.releasePointerCapture(event.pointerId);
+        sessionStorage.setItem('activity-indicator-position', JSON.stringify({
+          left: parseFloat(indicator.style.left) || 0,
+          top: parseFloat(indicator.style.top) || 0
+        }));
+      });
     }
     
     // Color based on activity score
@@ -558,8 +631,9 @@
                       summary.activityScore > 60 ? '#ff9800' : '#ff4444';
     
     indicator.innerHTML = `
-      <div style="font-weight: bold; margin-bottom: 8px; color: #42a5f5;">
-        📊 Candidate Activity
+      <div class="activity-drag-handle" title="Drag this bar to move the window" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: bold; margin: -4px -4px 8px; padding: 4px; color: #42a5f5; cursor: grab; user-select: none; border-bottom: 1px solid rgba(66, 165, 245, 0.25);">
+        <span>📊 Candidate Activity</span>
+        <span aria-label="Drag to move" title="Drag to move" style="padding: 2px 6px; color: #9dccf7; font-size: 16px; line-height: 1;">☰</span>
       </div>
       <div style="display: grid; grid-template-columns: auto auto; gap: 4px 12px; font-size: 11px;">
         <span style="color: #999;">Score:</span>

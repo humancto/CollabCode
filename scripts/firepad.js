@@ -12,6 +12,10 @@
   let previousUsers = {};
   let isInitialized = false;
   let firepadReady = false;
+  let activeInterviewTemplateKey = null;
+  let currentSessionIsNew = false;
+  let usersMenuButtonClickHandler = null;
+  let usersMenuOutsideClickHandler = null;
   
   // Session termination modal HTML
   const terminationModalHTML = `
@@ -81,6 +85,7 @@
     console.log('User:', userName, 'Code:', sessionCode, 'New:', isNew, 'Admin:', isAdmin);
     
     currentSessionCode = sessionCode;
+    currentSessionIsNew = isNew;
     currentUser = {
       name: userName,
       id: 'user_' + Math.random().toString(36).substr(2, 9),
@@ -95,6 +100,8 @@
     
     // Update UI based on role
     const endSessionBtn = document.getElementById('end-session-btn');
+    const dashboardBtn = document.getElementById('dashboard-btn');
+    const shareBtn = document.getElementById('share-btn');
     
     if (isAdmin) {
       console.log('Admin user detected - showing End Interview button');
@@ -107,14 +114,57 @@
       if (endSessionBtn) {
         console.log('End Interview button is visible for admin');
       }
+      if (dashboardBtn) dashboardBtn.style.display = 'inline-block';
+      if (shareBtn) shareBtn.style.display = 'inline-block';
     } else {
       console.log('Non-admin user - hiding End Interview button');
       // Hide button for non-admin users
       if (endSessionBtn) {
         endSessionBtn.style.display = 'none';
       }
+      if (dashboardBtn) dashboardBtn.style.display = 'none';
+      if (shareBtn) shareBtn.style.display = 'none';
     }
   }
+
+  window.resetCollaborativeSession = function() {
+    try {
+      if (usersRef && currentUser?.id) {
+        usersRef.child(currentUser.id).remove();
+      }
+      if (usersRef) usersRef.off();
+      if (sessionRef) sessionRef.off();
+      if (firepad) firepad.dispose();
+    } catch (error) {
+      console.warn('Session cleanup warning:', error);
+    }
+
+    const userCountButton = document.getElementById('user-count');
+    if (userCountButton) {
+      if (usersMenuButtonClickHandler) {
+        userCountButton.removeEventListener('click', usersMenuButtonClickHandler);
+      }
+      delete userCountButton.dataset.menuBound;
+    }
+    if (usersMenuOutsideClickHandler) {
+      document.removeEventListener('click', usersMenuOutsideClickHandler);
+    }
+    usersMenuButtonClickHandler = null;
+    usersMenuOutsideClickHandler = null;
+
+    firepad = null;
+    firepadRef = null;
+    sessionRef = null;
+    usersRef = null;
+    currentSessionCode = null;
+    currentSessionIsNew = false;
+    activeInterviewTemplateKey = null;
+    previousUsers = {};
+    firepadReady = false;
+    isInitialized = false;
+    presenceSetup = false;
+    isFirstUserUpdate = true;
+  };
 
   // Initialize ACE Editor
   function initializeEditor() {
@@ -220,7 +270,9 @@
       // Create Firepad with minimal options
       const currentLanguage = document.getElementById('language-selector')?.value || 'javascript';
       firepad = Firepad.fromACE(firepadRef, editor, {
-        defaultText: isNew ? getDefaultCode(currentLanguage) : '',
+        // New interviews start blank; the interviewer deliberately chooses a
+        // question from Load Questions when they are ready.
+        defaultText: isNew && !currentUser.isAdmin ? getDefaultCode(currentLanguage) : '',
         userId: currentUser.id
       });
       
@@ -283,6 +335,7 @@
     userRef.set({
       name: currentUser.name,
       color: currentUser.color,
+      isAdmin: currentUser.isAdmin === true,
       timestamp: firebase.database.ServerValue.TIMESTAMP
     });
 
@@ -409,15 +462,39 @@
     usersList.innerHTML = '';
     Object.keys(users).forEach(userId => {
       const user = users[userId];
-      const badge = document.createElement('div');
-      badge.className = 'user-badge';
-      if (userId === currentUser.id) {
-        badge.className += ' current-user';
-      }
-      badge.textContent = user.name;
-      badge.style.borderLeft = `3px solid ${user.color}`;
-      usersList.appendChild(badge);
+      const isCurrentUser = userId === currentUser.id;
+      const isAdmin = user.isAdmin === true ||
+        (isCurrentUser && currentUser.isAdmin === true);
+      const rawName = String(user.name || (isAdmin ? 'Admin' : 'Candidate'));
+      const displayName = rawName.includes('(')
+        ? rawName.split('(')[0].trim()
+        : (rawName.includes('@') ? rawName.split('@')[0] : rawName);
+      const row = document.createElement('div');
+      row.className = 'connected-user-row';
+      row.textContent = `${displayName}: ${isAdmin ? 'Admin' : 'Candidate'}`;
+      const dot = document.createElement('span');
+      dot.className = 'connected-user-dot';
+      dot.style.backgroundColor = user.color || '#4caf50';
+      row.prepend(dot);
+      usersList.appendChild(row);
     });
+
+    const userCountButton = document.getElementById('user-count');
+    if (userCountButton && !userCountButton.dataset.menuBound) {
+      userCountButton.dataset.menuBound = 'true';
+      usersMenuButtonClickHandler = function() {
+        usersList.hidden = !usersList.hidden;
+        userCountButton.setAttribute('aria-expanded', String(!usersList.hidden));
+      };
+      usersMenuOutsideClickHandler = function(event) {
+        if (!event.target.closest('.connected-users-control')) {
+          usersList.hidden = true;
+          userCountButton.setAttribute('aria-expanded', 'false');
+        }
+      };
+      userCountButton.addEventListener('click', usersMenuButtonClickHandler);
+      document.addEventListener('click', usersMenuOutsideClickHandler);
+    }
   }
 
   // Update user count
@@ -425,7 +502,7 @@
     const count = Object.keys(users).length;
     const userCountEl = document.getElementById('user-count');
     if (userCountEl) {
-      userCountEl.textContent = `${count} ${count === 1 ? 'user' : 'users'} online`;
+      userCountEl.textContent = `${count} ${count === 1 ? 'user' : 'users'} connected`;
     }
   }
 
@@ -472,6 +549,343 @@
         }
       });
     }
+
+    // Interview question templates (interviewer only)
+    const templateSelector = document.getElementById('template-selector');
+    const questionSetFileInput = document.getElementById('question-set-file-input');
+    const answerKeyButton = document.getElementById('answer-key-btn');
+    const answerKeyPanel = document.getElementById('answer-key-panel');
+    const firepadContainer = document.getElementById('firepad-container');
+
+    function closeAnswerKeyPanel() {
+      if (answerKeyPanel) answerKeyPanel.style.display = 'none';
+      if (firepadContainer) firepadContainer.classList.remove('with-answer-key');
+      if (answerKeyButton) {
+        answerKeyButton.textContent = 'Answer Key';
+        answerKeyButton.classList.remove('active');
+      }
+      if (editor) editor.resize();
+    }
+
+    function openAnswerKeyPanel(template) {
+      if (!template?.answerKey || !answerKeyPanel) return;
+
+      document.getElementById('answer-key-title').textContent =
+        `Answer Key - ${template.title}`;
+      document.getElementById('answer-key-content').textContent =
+        template.answerKey;
+
+      const notesPanel = document.getElementById('notes-panel');
+      if (notesPanel) notesPanel.style.display = 'none';
+      if (firepadContainer) {
+        firepadContainer.classList.remove('with-notes');
+        firepadContainer.classList.add('with-answer-key');
+      }
+
+      answerKeyPanel.style.display = 'flex';
+      if (answerKeyButton) {
+        answerKeyButton.textContent = 'Hide Answer Key';
+        answerKeyButton.classList.add('active');
+      }
+      if (editor) editor.resize();
+    }
+
+    window.closeInterviewAnswerKey = closeAnswerKeyPanel;
+    async function bootstrapTemplates() {
+      if (!templateSelector) return;
+      if (!currentUser || !currentUser.isAdmin) {
+        templateSelector.style.display = 'none';
+        if (answerKeyButton) answerKeyButton.style.display = 'none';
+        closeAnswerKeyPanel();
+      } else {
+        let questionSets = {};
+        let activeQuestionSetKey = null;
+
+        function validateImportedQuestionSet(value) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            throw new Error('The JSON file must contain one question-set object.');
+          }
+          if (typeof value.name !== 'string' || !value.name.trim()) {
+            throw new Error('The question set needs a non-empty "name".');
+          }
+          if (!Array.isArray(value.questions) || value.questions.length === 0) {
+            throw new Error('The question set needs a non-empty "questions" array.');
+          }
+
+          const allowedLanguages = Object.keys(languageConfig);
+          const questions = value.questions.map((question, index) => {
+            if (!question || typeof question !== 'object') {
+              throw new Error(`Question ${index + 1} must be an object.`);
+            }
+            for (const field of ['title', 'language', 'content', 'answerKey']) {
+              if (typeof question[field] !== 'string' || !question[field].trim()) {
+                throw new Error(`Question ${index + 1} needs a non-empty "${field}".`);
+              }
+            }
+            if (!allowedLanguages.includes(question.language)) {
+              throw new Error(
+                `Question ${index + 1} uses unsupported language "${question.language}".`
+              );
+            }
+            return {
+              title: question.title.trim().slice(0, 120),
+              language: question.language,
+              content: question.content,
+              answerKey: question.answerKey
+            };
+          });
+
+          return {
+            id: typeof value.id === 'string' && value.id.trim()
+              ? value.id.trim().slice(0, 80)
+              : `set-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            name: value.name.trim().slice(0, 120),
+            description: typeof value.description === 'string'
+              ? value.description.trim().slice(0, 300)
+              : '',
+            questions
+          };
+        }
+
+        function renderQuestionSetPicker() {
+          templateSelector.replaceChildren(new Option('Load Questions', ''));
+
+          const includedGroup = document.createElement('optgroup');
+          includedGroup.label = 'Included Questions';
+          Object.entries(questionSets)
+            .filter(([, set]) => !set.custom)
+            .forEach(([key, set]) => {
+              includedGroup.appendChild(new Option(set.title, key));
+            });
+          templateSelector.appendChild(includedGroup);
+
+          const customGroup = document.createElement('optgroup');
+          customGroup.label = 'Custom Questions';
+          Object.entries(questionSets)
+            .filter(([, set]) => set.custom)
+            .forEach(([key, set]) => {
+              customGroup.appendChild(new Option(set.title, key));
+            });
+          customGroup.appendChild(
+            new Option('Load custom questions from file…', '__add_custom__')
+          );
+          templateSelector.appendChild(customGroup);
+          templateSelector.style.display = 'inline-block';
+        }
+
+        function renderLoadedQuestions() {
+          const set = questionSets[activeQuestionSetKey];
+          if (!set) {
+            activeQuestionSetKey = null;
+            renderQuestionSetPicker();
+            return;
+          }
+
+          templateSelector.replaceChildren();
+          set.questions.forEach(questionKey => {
+            const template = window.InterviewTemplates[questionKey];
+            if (template) {
+              templateSelector.appendChild(new Option(template.title, questionKey));
+            }
+          });
+          templateSelector.appendChild(
+            new Option('Change question set…', '__change_set__')
+          );
+          templateSelector.value = set.questions.includes(activeInterviewTemplateKey)
+            ? activeInterviewTemplateKey
+            : '';
+          const activeTemplate = window.InterviewTemplates?.[activeInterviewTemplateKey];
+          if (answerKeyButton) {
+            answerKeyButton.disabled = !activeTemplate?.answerKey;
+          }
+          if (activeTemplate?.answerKey) {
+            openAnswerKeyPanel(activeTemplate);
+          } else {
+            closeAnswerKeyPanel();
+          }
+          templateSelector.style.display = 'inline-block';
+        }
+
+        async function loadQuestionSetData(setId = '') {
+          const query = setId ? `?setId=${encodeURIComponent(setId)}` : '';
+          const response = await fetch(`/api/interview/templates${query}`, {
+            method: 'GET',
+            headers: Auth.getAuthHeaders()
+          });
+          const data = await response.json();
+          if (!response.ok || !data.templates || !data.questionSets) {
+            throw new Error(data.error || 'Unable to load interview templates');
+          }
+          window.InterviewTemplates = data.templates;
+          questionSets = data.questionSets;
+        }
+
+        try {
+          await loadQuestionSetData();
+          const [setSnapshot, questionSnapshot] = await Promise.all([
+            settingsRef.child('questionSet').once('value'),
+            settingsRef.child('activeQuestionTemplate').once('value')
+          ]);
+          const savedSetKey = setSnapshot.val();
+          const savedQuestionKey = questionSnapshot.val();
+          activeQuestionSetKey = questionSets[savedSetKey] ? savedSetKey : null;
+          if (activeQuestionSetKey &&
+              questionSets[activeQuestionSetKey].questions.includes(savedQuestionKey)) {
+            if (questionSets[activeQuestionSetKey].custom) {
+              await loadQuestionSetData(activeQuestionSetKey);
+            }
+            activeInterviewTemplateKey = savedQuestionKey;
+          }
+          if (activeQuestionSetKey && !activeInterviewTemplateKey) {
+            const firstQuestion = questionSets[activeQuestionSetKey].questions[0];
+            const existing = editor ? editor.getValue().trim() : '';
+            if (firstQuestion && !existing) {
+              if (questionSets[activeQuestionSetKey].custom) {
+                await loadQuestionSetData(activeQuestionSetKey);
+              }
+              loadInterviewTemplate(firstQuestion, { skipConfirm: true });
+            } else if (existing) {
+              activeQuestionSetKey = null;
+            }
+          }
+          if (activeQuestionSetKey) renderLoadedQuestions();
+          else renderQuestionSetPicker();
+        } catch (error) {
+          console.error('Failed to load protected interview templates:', error);
+          templateSelector.style.display = 'none';
+          if (answerKeyButton) answerKeyButton.style.display = 'none';
+          return;
+        }
+
+        if (questionSetFileInput) {
+          questionSetFileInput.addEventListener('change', async function() {
+            const file = this.files?.[0];
+            if (!file) return;
+            try {
+              const importedSet = validateImportedQuestionSet(
+                JSON.parse(await file.text())
+              );
+              const response = await fetch('/api/interview/templates', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...Auth.getAuthHeaders()
+                },
+                body: JSON.stringify(importedSet)
+              });
+              const data = await response.json();
+              if (!response.ok || !data.setId) {
+                throw new Error(data.error || 'Unable to save custom questions');
+              }
+              await loadQuestionSetData(data.setId);
+              activeQuestionSetKey = data.setId;
+              activeInterviewTemplateKey = null;
+              await settingsRef.update({
+                questionSet: activeQuestionSetKey,
+                activeQuestionTemplate: null
+              });
+              const firstQuestion = questionSets[activeQuestionSetKey]?.questions[0];
+              if (firstQuestion) loadInterviewTemplate(firstQuestion);
+              renderLoadedQuestions();
+              showNotification(`Saved "${importedSet.name}" with ${importedSet.questions.length} questions.`);
+            } catch (error) {
+              alert(`Could not save question set: ${error.message}`);
+            }
+          });
+        }
+
+        if (answerKeyButton) answerKeyButton.style.display = 'inline-block';
+        function loadInterviewTemplate(templateKey, options = {}) {
+          const template = window.InterviewTemplates?.[templateKey];
+          if (!template) return;
+
+          const existing = editor ? editor.getValue().trim() : '';
+          const defaultContent =
+            '// Welcome to Collaborative Code Editor!\n// Start coding here...';
+          if (!options.skipConfirm && existing && existing !== defaultContent &&
+              !confirm('Loading this question will replace the current code for everyone. Continue?')) {
+            renderLoadedQuestions();
+            return;
+          }
+
+          activeInterviewTemplateKey = templateKey;
+          if (answerKeyButton) answerKeyButton.disabled = false;
+          const languageControl = document.getElementById('language-selector');
+          if (languageControl) languageControl.value = template.language;
+          settingsRef.child('language').set(template.language);
+          settingsRef.child('activeQuestionTemplate').set(templateKey);
+          changeLanguage(template.language);
+          editor.setValue(template.content, -1);
+          editor.clearSelection();
+          openAnswerKeyPanel(template);
+        }
+
+        templateSelector.addEventListener('change', async function() {
+          if (this.value === '__add_custom__') {
+            this.value = activeInterviewTemplateKey || '';
+            if (questionSetFileInput) {
+              questionSetFileInput.value = '';
+              questionSetFileInput.click();
+            }
+            return;
+          }
+          if (this.value === '__change_set__') {
+            activeQuestionSetKey = null;
+            activeInterviewTemplateKey = null;
+            if (answerKeyButton) answerKeyButton.disabled = true;
+            closeAnswerKeyPanel();
+            settingsRef.update({
+              questionSet: null,
+              activeQuestionTemplate: null
+            });
+            renderQuestionSetPicker();
+            return;
+          }
+          if (questionSets[this.value]) {
+            activeQuestionSetKey = this.value;
+            if (questionSets[activeQuestionSetKey].custom) {
+              await loadQuestionSetData(activeQuestionSetKey);
+            }
+            activeInterviewTemplateKey = null;
+            if (answerKeyButton) answerKeyButton.disabled = true;
+            closeAnswerKeyPanel();
+            settingsRef.update({
+              questionSet: activeQuestionSetKey,
+              activeQuestionTemplate: null
+            });
+            const firstQuestion = questionSets[activeQuestionSetKey].questions[0];
+            if (firstQuestion) loadInterviewTemplate(firstQuestion);
+            renderLoadedQuestions();
+            return;
+          }
+          loadInterviewTemplate(this.value);
+        });
+
+        if (answerKeyButton) {
+          answerKeyButton.addEventListener('click', function() {
+            const template = window.InterviewTemplates?.[activeInterviewTemplateKey];
+            if (!template?.answerKey) return;
+
+            if (!answerKeyPanel || getComputedStyle(answerKeyPanel).display === 'none') {
+              openAnswerKeyPanel(template);
+            } else {
+              closeAnswerKeyPanel();
+            }
+          });
+        }
+
+        const closeAnswerKey = document.getElementById('close-answer-key');
+        if (closeAnswerKey) {
+          closeAnswerKey.addEventListener('click', closeAnswerKeyPanel);
+        }
+
+      }
+    }
+    bootstrapTemplates().catch(function(error) {
+      console.error('Failed to initialize interview templates:', error);
+      if (templateSelector) templateSelector.style.display = 'none';
+      if (answerKeyButton) answerKeyButton.style.display = 'none';
+    });
 
     // Theme selector
     const themeSelector = document.getElementById('theme-selector');
@@ -532,6 +946,38 @@
       shareBtn.addEventListener('click', shareSession);
     }
 
+    // Return to the admin dashboard without ending or disconnecting the session.
+    const dashboardBtn = document.getElementById('dashboard-btn');
+    if (dashboardBtn) {
+      dashboardBtn.addEventListener('click', function() {
+        if (!currentUser?.isAdmin) return;
+        localStorage.setItem('recent_admin_session', JSON.stringify({
+          code: currentSessionCode,
+          lastOpenedAt: Date.now()
+        }));
+        const dashboard = document.getElementById('adminDashboardModal');
+        const mainContainer = document.getElementById('main-container');
+        const activeSession = document.getElementById('activeSession');
+        const activeSessionCode = document.getElementById('activeSessionCode');
+        const resumeInterviewButton = document.getElementById('resumeInterviewBtn');
+        if (activeSessionCode) activeSessionCode.textContent = currentSessionCode;
+        if (activeSession) {
+          activeSession.style.display = 'block';
+          const badge = activeSession.querySelector('.session-status-badge');
+          const heading = activeSession.querySelector('h4');
+          if (badge) badge.textContent = 'LIVE';
+          if (heading) heading.textContent = 'Active Session';
+        }
+        if (resumeInterviewButton) resumeInterviewButton.style.display = 'inline-block';
+        if (typeof window.prepareAdminDashboard === 'function') {
+          window.prepareAdminDashboard();
+        }
+        if (mainContainer) mainContainer.style.display = 'none';
+        if (dashboard) dashboard.style.display = 'flex';
+        document.getElementById('interview-tools-menu')?.removeAttribute('open');
+      });
+    }
+
     // Run button
     const runBtn = document.getElementById('run-btn');
     if (runBtn) {
@@ -588,6 +1034,7 @@
 
   // Share session
   function shareSession() {
+    if (!currentUser?.isAdmin) return;
     const shareMessage = `Join my coding session!\n\nSession Code: ${currentSessionCode}\n\nGo to: ${window.location.origin}\nEnter code: ${currentSessionCode}`;
     
     if (navigator.clipboard && navigator.clipboard.writeText) {

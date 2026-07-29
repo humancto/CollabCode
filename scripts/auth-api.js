@@ -27,17 +27,41 @@ const Auth = (function() {
   function init() {
     const stored = localStorage.getItem('auth_session');
     if (stored) {
+      let restoredAdmin = false;
       try {
         const data = JSON.parse(stored);
         // Validate token hasn't expired
         if (data.expiresAt && new Date(data.expiresAt) > new Date()) {
           session = data;
+          restoredAdmin = true;
         } else {
           localStorage.removeItem('auth_session');
         }
       } catch (e) {
         console.error('Session restore failed:', e);
         localStorage.removeItem('auth_session');
+      }
+      if (restoredAdmin) return;
+    }
+
+    const candidateStored = sessionStorage.getItem('candidate_session');
+    if (candidateStored) {
+      try {
+        const candidate = JSON.parse(candidateStored);
+        if (!candidate || typeof candidate.userName !== 'string' || !candidate.userName.trim()) {
+          throw new Error('Invalid candidate session');
+        }
+        session = {
+          isAuthenticated: true,
+          isAdmin: false,
+          userName: candidate.userName,
+          email: null,
+          token: null,
+          expiresAt: null
+        };
+      } catch (e) {
+        console.error('Candidate session restore failed:', e);
+        sessionStorage.removeItem('candidate_session');
       }
     }
   }
@@ -224,9 +248,12 @@ const Auth = (function() {
   // Get current session (compatibility with app.js)
   function getCurrentSession() {
     return {
+      isLoggedIn: session.isAuthenticated === true,
+      isAuthenticated: session.isAuthenticated === true,
       isAdmin: session.isAdmin,
       userName: session.userName,
-      email: session.email
+      email: session.email,
+      expiresAt: session.expiresAt
     };
   }
   

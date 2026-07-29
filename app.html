@@ -22,7 +22,7 @@
 
     <!-- styling -->
     <!-- Custom style -->
-    <link rel="stylesheet" href="styles/main.css?v=5">
+    <link rel="stylesheet" href="styles/main.css?v=14">
     <!-- Firepad -->
     <link rel="stylesheet" href="https://cdn.firebase.com/libs/firepad/1.4.0/firepad.css" />
 
@@ -44,7 +44,7 @@
     <!-- Code Executor -->
     <script src="scripts/code-executor.js?v=2"></script>
     <!-- Authentication -->
-    <script src="scripts/auth-api.js"></script>
+    <script src="scripts/auth-api.js?v=3"></script>
     
     <!-- Analytics (Optional - Replace with your analytics service) -->
     <!-- 
@@ -222,7 +222,7 @@
     </div>
     
     <!-- Admin Dashboard Modal - Professional Redesign -->
-    <div id="adminDashboardModal" class="modal" style="display: none;">
+    <div id="adminDashboardModal" class="dashboard-page" style="display: none;">
       <div class="modal-content dashboard-modal-content">
         <!-- Header with gradient background -->
         <div class="dashboard-header-modern">
@@ -234,6 +234,7 @@
                 <p class="dashboard-subtitle">Manage your technical interview sessions</p>
               </div>
             </div>
+            <div style="display: flex; gap: 10px; align-items: center;">
             <button id="adminLogoutBtn" class="logout-btn-modern">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
@@ -242,6 +243,7 @@
               </svg>
               <span>Logout</span>
             </button>
+            </div>
           </div>
         </div>
         
@@ -319,6 +321,7 @@
                 </svg>
                 <span>Copy</span>
               </button>
+              <button id="resumeInterviewBtn" class="action-btn-secondary">Resume Interview</button>
             </div>
           </div>
           
@@ -334,8 +337,29 @@
               <span>Session Manager</span>
               <span class="tool-badge">View All</span>
             </button>
+            <button id="manageAdminsBtn" class="tool-btn">
+              <span>Manage Admins</span>
+              <span class="tool-badge">Access</span>
+            </button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div id="manageAdminsModal" class="modal" style="display: none; z-index: 1200;">
+      <div class="modal-content admin-manager-content">
+        <div class="modal-header">
+          <h2>Manage Admins</h2>
+          <button id="closeManageAdminsBtn" class="close-modal-btn">×</button>
+        </div>
+        <p class="admin-manager-help">Add another interviewer who can create and manage sessions.</p>
+        <form id="addAdminForm" class="admin-add-form">
+          <input id="newAdminEmail" type="email" class="modern-input" placeholder="interviewer@example.com" required>
+          <input id="newAdminPassword" type="password" class="modern-input" placeholder="Password (8+ characters)" minlength="8" required>
+          <button type="submit" class="action-btn-primary">Add Admin</button>
+        </form>
+        <div id="adminManagerMessage" class="admin-manager-message"></div>
+        <div id="adminList" class="admin-list">Loading admins…</div>
       </div>
     </div>
 
@@ -557,7 +581,12 @@
               <option value="markdown">📝 Markdown</option>
             </optgroup>
           </select>
-          
+
+          <select id="template-selector" title="Load Interview Question" style="display: none;">
+            <option value="">Load Questions</option>
+          </select>
+          <input id="question-set-file-input" type="file" accept=".json,application/json" hidden>
+
           <select id="theme-selector">
             <option value="monokai">Monokai</option>
             <option value="github">GitHub</option>
@@ -581,15 +610,19 @@
         <div class="center-info">
           <img src="/images/favicon/apple-touch-icon-57x57.png" alt="Atom Tickets" width="24" height="24" style="margin-right: 8px; vertical-align: middle;">
           <span id="session-info"></span>
-          <button id="end-session-btn" class="end-session-button" style="margin-left: 15px;">End Interview</button>
-          <span id="user-count" class="user-count"></span>
+          <button id="dashboard-btn" type="button" class="dashboard-session-button" style="display: none;">Dashboard</button>
+          <button id="end-session-btn" class="end-session-button">End Interview</button>
+          <div class="connected-users-control">
+            <button id="user-count" class="user-count" type="button" aria-haspopup="true" aria-expanded="false"></button>
+            <div id="users-list" class="connected-users-menu" hidden></div>
+          </div>
         </div>
 
         <div class="right-controls">
-          <div id="users-list"></div>
           <button id="notes-toggle-btn" class="notes-button" style="display: none;">📝 Notes</button>
-          <button id="run-btn" class="run-button">▶ Run</button>
-          <button id="share-btn">Share</button>
+          <button id="answer-key-btn" type="button" class="notes-button" style="display: none;" disabled>Answer Key</button>
+          <button id="run-btn" class="run-button" hidden>▶ Run</button>
+          <button id="share-btn" style="display: none;">Share</button>
         </div>
       </div>
 
@@ -655,6 +688,15 @@
               </div>
             </div>
           </div>
+
+          <!-- Interviewer-only Answer Key Panel -->
+          <aside id="answer-key-panel" style="display: none;">
+            <div id="answer-key-header">
+              <span id="answer-key-title">Answer Key</span>
+              <button id="close-answer-key" type="button" aria-label="Close answer key">×</button>
+            </div>
+            <div id="answer-key-content" class="answer-key-content"></div>
+          </aside>
           
           <div id="output-panel" style="display: none;">
             <div id="output-header">
@@ -708,12 +750,12 @@
     <!-- Simple Templates (must load before firepad.js) -->
     <script src="scripts/simple-templates.js?v=2"></script>
     <script src="scripts/custom-dialogs.js?v=2"></script>
-    <script src="scripts/firepad.js?v=3"></script>
-    <script src="scripts/interview-notes.js?v=3"></script>
+    <script src="scripts/firepad.js?v=22"></script>
+    <script src="scripts/interview-notes.js?v=4"></script>
     <script src="scripts/slack-integration.js?v=4"></script>
     <script src="scripts/posthog-tracking.js?v=2"></script>
     <script src="scripts/session-tracking.js?v=1"></script>
-    <script src="scripts/activity-monitor.js?v=1"></script>
-    <script src="scripts/app.js?v=3"></script>
+    <script src="scripts/activity-monitor.js?v=7"></script>
+    <script src="scripts/app.js?v=10"></script>
   </body>
 </html>
